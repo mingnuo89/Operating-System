@@ -1,0 +1,14 @@
+The target architecture is set to "riscv:rv64".
+0x0000000000001000 in ?? ()
+Hardware assisted breakpoint 1 at 0xffffffffc0200e5c: file kern/trap/trapentry.S, line 142.
+
+Breakpoint 1, __trapret () at kern/trap/trapentry.S:142
+142	    sret
+GUEST before: pc=0xffffffffc0200e5c sepc=0x800020 sstatus=0x8000000200046020 sp=0x80000000 sscratch=0xffffffffc049b000 satp=0x800000000008049b
+=> 0xffffffffc0200e5c <__trapret+108>:	sret
+Hardware assisted breakpoint 2 at 0x800020
+
+Breakpoint 2, 0x0000000000800020 in ?? ()
+GUEST after: pc=0x800020 sstatus=0x8000000200046022 sp=0x80000000
+=> 0x800020:	jal	0x8000d6
+[Inferior 1 (process 1) detached]
