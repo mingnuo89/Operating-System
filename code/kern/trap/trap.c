@@ -129,30 +129,54 @@ void interrupt_handler(struct trapframe *tf)
     }
 }
 
-//lab5 function1 联调参考实现，含成员 3 页故障入口
+//lab5 function1 2410878（组员1：系统调用入口；缺页分支配合组员3 的 COW）
+/* ================= 模块一：系统调用入口（组员 1） =================
+ * 用户态 ecall 的处理、内核态异常的 panic 策略来自组员 1 的实现；
+ * 缺页分支保留组员 3 的 do_pgfault 调用，COW 的写时复制就发生在那里。
+ * ================================================================ */
 void exception_handler(struct trapframe *tf)
 {
-    switch (tf->cause) {
+    switch (tf->cause)
+    {
     case CAUSE_USER_ECALL:
-    case CAUSE_SUPERVISOR_ECALL:
+        // ecall 是 4 字节指令，返回前必须把 sepc 前移，
+        // 否则 sret 回来会再次执行同一条 ecall，形成死循环
         tf->epc += 4;
         syscall();
         return;
+
     case CAUSE_FETCH_PAGE_FAULT:
     case CAUSE_LOAD_PAGE_FAULT:
     case CAUSE_STORE_PAGE_FAULT:
+        // 缺页交给 do_pgfault：合法的访问由它补映射（COW 时复制页面），
+        // 非法的访问返回非 0，落到下面按"未处理异常"结束进程
         if (current != NULL && current->mm != NULL &&
             do_pgfault(current->mm, tf->cause, tf->tval) == 0)
+        {
             return;
+        }
+        break;
+
+    default:
         break;
     }
-    if (!trap_in_kernel(tf)) {
-        do_exit(-E_KILLED);
+
+    if (!trap_in_kernel(tf))
+    {
+        // 用户态非法访问：只打标记，由 trap() 在离开异常上下文后统一 do_exit，
+        // 避免在异常处理中途直接切走进程
+        if (current != NULL)
+        {
+            current->flags |= PF_EXITING;
+        }
         return;
     }
+
+    // 内核态异常说明内核自己写错了，直接 panic，避免静默死循环
     print_trapframe(tf);
-    panic("unhandled kernel exception");
+    panic("unexpected exception in kernel.\n");
 }
+
 
 
 static inline void trap_dispatch(struct trapframe *tf)

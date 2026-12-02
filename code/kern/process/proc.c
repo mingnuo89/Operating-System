@@ -735,47 +735,105 @@ bad_proc:
 }
 
 
-//lab5 function4 联调参考实现（成员 1 尚未提交）
+//lab5 function4 2410878（组员1：进程退出与控制）
 int do_exit(int error_code)
 {
-    assert(current != idleproc && current != initproc);
-    struct mm_struct *mm = current->mm;
-    if (mm != NULL) {
-        lsatp(boot_pgdir_pa);
-        flush_tlb();
-        current->mm = NULL;
-        if (mm_count_dec(mm) == 0) { exit_mmap(mm); put_pgdir(mm); mm_destroy(mm); }
+    // idleproc 和 initproc 是系统的基础，不允许退出
+    if (current == idleproc)
+    {
+        panic("idleproc exit.\n");
     }
-    bool intr_flag;
-    local_intr_save(intr_flag);
+    if (current == initproc)
+    {
+        panic("initproc exit.\n");
+    }
+
+    struct mm_struct *mm = current->mm;
+    if (mm != NULL)
+    {
+        // 先切到内核页表，再释放用户页表：顺序反了会导致 CPU 用一张
+        // 已经被回收的页表继续取指
+        lsatp(boot_pgdir_pa);
+        // mm 可能被多个进程共享（CLONE_VM），引用计数归零才真正释放
+        if (mm_count_dec(mm) == 0)
+        {
+            exit_mmap(mm);  // 解除所有 vma 的映射并回收物理页
+            put_pgdir(mm);  // 释放页表本身
+            mm_destroy(mm); // 释放 mm 结构和 vma
+        }
+        current->mm = NULL;
+    }
+
     current->state = PROC_ZOMBIE;
     current->exit_code = error_code;
-    if (current->parent->wait_state == WT_CHILD) wakeup_proc(current->parent);
-    while (current->cptr != NULL) {
-        struct proc_struct *proc = current->cptr;
-        current->cptr = proc->optr;
-        if (current->cptr != NULL) current->cptr->yptr = NULL;
-        proc->parent = initproc;
-        proc->yptr = NULL;
-        proc->optr = initproc->cptr;
-        if (proc->optr != NULL) proc->optr->yptr = proc;
-        initproc->cptr = proc;
-        if (proc->state == PROC_ZOMBIE && initproc->wait_state == WT_CHILD) wakeup_proc(initproc);
+
+    bool intr_flag;
+    struct proc_struct *proc;
+    local_intr_save(intr_flag);
+    {
+        // 父进程可能正睡在 do_wait 里等我退出，叫醒它来收尸
+        proc = current->parent;
+        if (proc->wait_state == WT_CHILD)
+        {
+            wakeup_proc(proc);
+        }
+
+        // 把剩下的子进程过继给 initproc
+        while (current->cptr != NULL)
+        {
+            proc = current->cptr;
+            current->cptr = proc->optr;
+
+            proc->yptr = NULL;
+            if ((proc->optr = initproc->cptr) != NULL)
+            {
+                initproc->cptr->yptr = proc;
+            }
+            proc->parent = initproc;
+            initproc->cptr = proc;
+
+            // 如果这个孩子已经是僵尸，initproc 得立刻知道去回收它
+            if (proc->state == PROC_ZOMBIE)
+            {
+                if (initproc->wait_state == WT_CHILD)
+                {
+                    wakeup_proc(initproc);
+                }
+            }
+        }
     }
     local_intr_restore(intr_flag);
+
+    // 自己已经是僵尸，继续占用 CPU 没有意义，交给调度器
     schedule();
-    panic("zombie returned");
+    panic("do_exit will not return!! %d.\n", current->pid);
 }
 
-int do_yield(void) { current->need_resched = 1; return 0; }
+int do_yield(void)
+{
+    current->need_resched = 1;
+    return 0;
+}
 
 int do_kill(int pid)
 {
-    struct proc_struct *proc = find_proc(pid);
-    if (proc == NULL || proc == idleproc || proc == initproc || (proc->flags & PF_EXITING)) return -E_INVAL;
-    proc->flags |= PF_EXITING;
-    if (proc->wait_state & WT_INTERRUPTED) wakeup_proc(proc);
-    return 0;
+    struct proc_struct *proc;
+    if ((proc = find_proc(pid)) != NULL)
+    {
+        if (!(proc->flags & PF_EXITING))
+        {
+            proc->flags |= PF_EXITING;
+            // 睡着的进程不会自己进内核，需要先叫醒它
+            if (proc->state == PROC_SLEEPING)
+            {
+                wakeup_proc(proc);
+            }
+            return 0;
+        }
+        // 已经在退出流程里，直接返回成功
+        return 0;
+    }
+    return -E_INVAL;
 }
 
 
