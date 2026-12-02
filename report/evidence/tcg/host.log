@@ -1,0 +1,43 @@
+Breakpoint 1 at 0x3d3238: file /tmp/lab5-qemu/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c, line 24.
+Breakpoint 2 at 0x3d5b20: file /tmp/lab5-qemu/qemu-4.1.1/target/riscv/op_helper.c, line 39.
+Breakpoint 3 at 0x3d32c8: file /tmp/lab5-qemu/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c, line 46.
+Breakpoint 4 at 0x3d5db0: file /tmp/lab5-qemu/qemu-4.1.1/target/riscv/op_helper.c, line 76.
+warning: Error disabling address space randomization: Operation not permitted
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/aarch64-linux-gnu/libthread_db.so.1".
+[New Thread 0xffffad6aed60 (LWP 29132)]
+[New Thread 0xfffface9ed60 (LWP 29133)]
+[New Thread 0xffffa5ffed60 (LWP 29134)]
+[Switching to Thread 0xffffa5ffed60 (LWP 29134)]
+[HOST translate sret] guest_pc=0xffffffffc0200e94
+#0  trans_sret (ctx=0xffffa5ffe128, a=0xffffa5ffe020) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c:46
+#1  0x0000aaaab9c8cdac in decode_insn32 (ctx=0xffffa5ffe128, insn=270532723) at target/riscv/decode_insn32.inc.c:1638
+#2  0x0000aaaab9c9548c in decode_opc (ctx=0xffffa5ffe128) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:746
+#3  0x0000aaaab9c956b4 in riscv_tr_translate_insn (dcbase=0xffffa5ffe128, cpu=0xaaaaef7e9670) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:800
+#4  0x0000aaaab9c01de4 in translator_loop (ops=0xaaaaba554db8 <riscv_tr_ops>, db=0xffffa5ffe128, cpu=0xaaaaef7e9670, tb=0xffffa60a1bc0 <code_gen_buffer+662388>, max_insns=512) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/translator.c:95
+#5  0x0000aaaab9c95844 in gen_intermediate_code (cs=0xaaaaef7e9670, tb=0xffffa60a1bc0 <code_gen_buffer+662388>, max_insns=512) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:848
+#6  0x0000aaaab9c0023c in tb_gen_code (cpu=0xaaaaef7e9670, pc=18446744072637910672, cs_base=0, flags=24577, cflags=-16252928) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/translate-all.c:1738
+[HOST translate ecall] guest_pc=0x800100
+#0  trans_ecall (ctx=0xffffa5ffe128, a=0xffffa5ffe020) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c:24
+#1  0x0000aaaab9c8ccbc in decode_insn32 (ctx=0xffffa5ffe128, insn=115) at target/riscv/decode_insn32.inc.c:1614
+#2  0x0000aaaab9c9548c in decode_opc (ctx=0xffffa5ffe128) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:746
+#3  0x0000aaaab9c956b4 in riscv_tr_translate_insn (dcbase=0xffffa5ffe128, cpu=0xaaaaef7e9670) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:800
+#4  0x0000aaaab9c01de4 in translator_loop (ops=0xaaaaba554db8 <riscv_tr_ops>, db=0xffffa5ffe128, cpu=0xaaaaef7e9670, tb=0xffffa6000080 <code_gen_buffer+52>, max_insns=512) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/translator.c:95
+#5  0x0000aaaab9c95844 in gen_intermediate_code (cs=0xaaaaef7e9670, tb=0xffffa6000080 <code_gen_buffer+52>, max_insns=512) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/translate.c:848
+#6  0x0000aaaab9c0023c in tb_gen_code (cpu=0xaaaaef7e9670, pc=8388864, cs_base=0, flags=24576, cflags=-16252928) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/translate-all.c:1738
+[HOST execute ecall] pc=0x800100 priv=0 syscall_a0=2 exception=8
+#0  helper_raise_exception (env=0xaaaaef7f2100, exception=8) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/op_helper.c:39
+#1  0x0000ffffa6000168 in code_gen_buffer ()
+#2  0x0000aaaab9bfa930 in cpu_tb_exec (cpu=0xaaaaef7e9670, itb=0xffffa6000080 <code_gen_buffer+52>) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:173
+#3  0x0000aaaab9bfb8f4 in cpu_loop_exec_tb (cpu=0xaaaaef7e9670, tb=0xffffa6000080 <code_gen_buffer+52>, last_tb=0xffffa5ffe2c8, tb_exit=0xffffa5ffe2c0) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:621
+#4  0x0000aaaab9bfbc34 in cpu_exec (cpu=0xaaaaef7e9670) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:732
+[HOST execute sret] sepc=0x800104 priv=1 mstatus=0x8000000000046020 result_a0=3
+#0  helper_sret (env=0xaaaaef7f2100, cpu_pc_deb=18446744072637910676) at /tmp/lab5-qemu/qemu-4.1.1/target/riscv/op_helper.c:76
+#1  0x0000ffffa6000164 in code_gen_buffer ()
+#2  0x0000aaaab9bfa930 in cpu_tb_exec (cpu=0xaaaaef7e9670, itb=0xffffa6000080 <code_gen_buffer+52>) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:173
+#3  0x0000aaaab9bfb8f4 in cpu_loop_exec_tb (cpu=0xaaaaef7e9670, tb=0xffffa6000080 <code_gen_buffer+52>, last_tb=0xffffa5ffe2c8, tb_exit=0xffffa5ffe2c0) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:621
+#4  0x0000aaaab9bfbc34 in cpu_exec (cpu=0xaaaaef7e9670) at /tmp/lab5-qemu/qemu-4.1.1/accel/tcg/cpu-exec.c:732
+
+Thread 1 "qemu-system-ris" received signal SIGTERM, Terminated.
+[Switching to Thread 0xffffadf70020 (LWP 29130)]
+0x0000ffffad841188 in ppoll () from /lib/aarch64-linux-gnu/libc.so.6

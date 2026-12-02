@@ -1,0 +1,2 @@
+Final report screenshots: native Otty (io.appmakes.otty), Docker shell and real QEMU/GDB runs.
+HTML panel screenshots are excluded.

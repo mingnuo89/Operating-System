@@ -1,0 +1,10 @@
+{
+  "images/01-environment.png": "4629a06db8dc6e53a0b9e74dee2edec156e28b6366169f86666c034fea862edf",
+  "images/03-cow.png": "c235686cc175d6802823ccaf03d327b55ee6d4de8bb0e0d553d25ce708d0375b",
+  "images/07-host-gdb.png": "83842618bc40143040564973be79463d5c55ecade5c0aa8df8d5771d7489f518",
+  "images/06-guest-gdb.png": "946bb4def88d6fae380bcb9f47ab4bafa882f5d535a9f3225b32ff9ec831cfa4",
+  "images/08-tcg-ir.png": "fda230f7fe1b24125b9d5f37dab31d650121d29ccec008e071d4eb3e0f218933",
+  "images/02-build.png": "0ffb90bcf4d333958879678022e13da6b31585fc4c744b0d947077db30ea7278",
+  "images/04-regression.png": "80f3d5083933a7a2cb61b1c3644df9d872746b885a48feddf04927b6bc84f06b",
+  "images/05-grade.png": "6892cceb42942a7aa4dd0ec9efa66e9da20bd6188c4ba72bffcf1f5583e9e24a"
+}

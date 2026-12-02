@@ -1,0 +1,43 @@
+0x0000000000001000 in ?? ()
+add symbol table from file "obj/__user_exit.out"
+Hardware assisted breakpoint 1 at 0x800100: file user/libs/syscall.c, line 19.
+
+Breakpoint 1, 0x0000000000800100 in syscall (num=num@entry=2) at user/libs/syscall.c:19
+19	    asm volatile (
+[GUEST before ecall]
+=> 0x800100 <syscall+44>:	ecall
+pc             0x800100	0x800100 <syscall+44>
+a0             0x2	2
+a1             0xa	10
+sp             0x7fffff40	0x7fffff40
+Hardware assisted breakpoint 2 at 0xffffffffc0200db8: file kern/trap/trapentry.S, line 132.
+
+Breakpoint 2, __alltraps () at kern/trap/trapentry.S:132
+132	    SAVE_ALL
+[GUEST after ecall]
+pc             0xffffffffc0200db8	0xffffffffc0200db8 <__alltraps>
+sepc           0x800100	8388864
+scause         0x8	8
+sstatus        0x8000000000046020	-9223372036854489056
+stvec          0xffffffffc0200db8	-1071641160
+Hardware assisted breakpoint 3 at 0xffffffffc0200e94: file kern/trap/trapentry.S, line 142.
+
+Breakpoint 3, __trapret () at kern/trap/trapentry.S:142
+142	    sret
+[GUEST before sret]
+=> 0xffffffffc0200e94 <__trapret+108>:	sret
+pc             0xffffffffc0200e94	0xffffffffc0200e94 <__trapret+108>
+sepc           0x800104	8388868
+scause         0x8	8
+sstatus        0x8000000000046020	-9223372036854489056
+a0             0x3	3
+Hardware assisted breakpoint 4 at 0x800104: file user/libs/syscall.c, line 19.
+
+Breakpoint 4, 0x0000000000800104 in syscall (num=num@entry=2) at user/libs/syscall.c:19
+19	    asm volatile (
+[GUEST returned to user]
+=> 0x800104 <syscall+48>:	sd	a0,28(sp)
+pc             0x800104	0x800104 <syscall+48>
+a0             0x3	3
+sp             0x7fffff40	0x7fffff40
+[Inferior 1 (process 1) detached]

@@ -1,0 +1,20 @@
+{
+  "grade.sh": {
+    "unchanged": true,
+    "sha256": "a23381232a8231db5974a3d3b6910da912c2a21cb508019476e06534cef38ee9"
+  },
+  "inject.py": {
+    "unchanged": true,
+    "sha256": "6ff9a71187a3167880201a416c4c0ec59a91f696d5e1827f86c195087fd4b893"
+  },
+  "test_lab5.c": {
+    "unchanged": true,
+    "sha256": "c2893891c97e5ef0995c8cead8d15885975e677b8e2e290e4f700b14541de4c7"
+  },
+  "test_lab5.h": {
+    "unchanged": true,
+    "sha256": "2ba6e78271d2badb8721c9706eaca2410b828086f02a5c29388ac5104bea0c1c"
+  },
+  "allocator": "Actual First-Fit code reused from previous lab implementation; matches existing lab5 version ignoring trailing whitespace.",
+  "divzero": "C undefined division replaced by explicit RISC-V DIVW. Grader assertions unchanged."
+}
