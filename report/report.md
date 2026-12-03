@@ -1403,15 +1403,12 @@ testbss / pgdir / yield / badarg / exit / spin / forktest`）全部通过，`WRO
 ### 7.5 OS 原理中很重要、但本实验没有覆盖的知识点
 
 1. **文件系统**：ucore 到 Lab5 仍没有 FS，`exec` 只能按镜像内符号装载，没有"从磁盘读 ELF"。
-2. **写时复制（COW）**：本实验的 `fork` 是整页深拷贝，真实系统用 COW 把复制成本推迟到写时
-   （这也是本实验的 Challenge）。
-3. **按需调页与页面置换**：`load_icode` 一次性把所有页和 1MB 用户栈都分配好，没有 lazy
-   allocation，也没有 page replacement。
-4. **信号机制**：`kill` 只是置 `PF_EXITING`，没有信号队列与信号处理函数。
-5. **多处理器与并发**：全程单 hart，`local_intr_save/restore` 就够了，没有自旋锁、
+2. **页面置换**：实验没有实现页面换出和置换算法。
+3. **信号机制**：`kill` 只是置 `PF_EXITING`，没有信号队列与信号处理函数。
+4. **多处理器与并发**：全程单 hart，`local_intr_save/restore` 就够了，没有自旋锁、
    内存屏障与 TLB shootdown 的实战。
-6. **调度策略**：只有最简单的轮转，没有优先级、CFS、实时调度。
-7. **用户态与内核态的隔离强度**：`sstatus.SUM` 一开，内核可以直接读写用户页；真实系统
+5. **调度策略**：只有最简单的轮转，没有优先级、CFS、实时调度。
+6. **用户态与内核态的隔离强度**：`sstatus.SUM` 一开，内核可以直接读写用户页；真实系统
    会严格使用 `copy_from_user/copy_to_user` 并做更多校验。
 
 ### 7.6 小组 AI 协作开发的经验
