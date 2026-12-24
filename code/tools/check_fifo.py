@@ -10,7 +10,7 @@ def prepare(root, tmp):
     shutil.copytree(root, dst, ignore=shutil.ignore_patterns(".git", "obj", "bin", "__pycache__"))
     sched = dst / "kern/schedule/sched.c"
     source = sched.read_text(encoding="utf-8")
-    old = "sched_class = &default_sched_class;"
+    old = "sched_class = &stride_sched_class;"
     if source.count(old) != 1:
         raise SystemExit("Unexpected sched_init binding; check the source first.")
     sched.write_text(source.replace(old, "sched_class = &fifo_sched_class;"), encoding="utf-8")

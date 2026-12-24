@@ -65,6 +65,9 @@ struct proc_struct
     skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool
     uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
+    size_t hrrn_ready_since;
+    size_t hrrn_burst;
+    size_t hrrn_estimate;
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown

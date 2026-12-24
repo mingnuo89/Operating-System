@@ -251,9 +251,9 @@ Lab6 的框架要求同一套通用代码支持多种算法，所以 `run_queue`
 
 **（4）调度类初始化流程**
 
-内核启动后，`kern/init/entry.S` 的入口代码建立内核栈和启动页表，跳转到 `kern_init()`。`kern_init()` 依次完成控制台、DTB、物理内存、中断控制器、trap 入口、虚拟内存的初始化，然后调用 `sched_init()`。`sched_init()` 把全局 `sched_class` 指向 `default_sched_class`，让 `rq` 指向静态运行队列 `__rq`，设置 `rq->max_time_slice = MAX_TIME_SLICE`，并调用 `sched_class->init(rq)`。之后 `proc_init()` 创建 `idleproc` 和 `initproc`，最后在 `clock_init()` 和 `intr_enable()` 后进入 `cpu_idle()`。
+内核启动后，`kern/init/entry.S` 的入口代码建立内核栈和启动页表，跳转到 `kern_init()`。`kern_init()` 依次完成控制台、DTB、物理内存、中断控制器、trap 入口、虚拟内存的初始化，然后调用 `sched_init()`。`sched_init()` 默认将全局 `sched_class` 指向 `stride_sched_class`，让 `rq` 指向静态运行队列 `__rq`，设置 `rq->max_time_slice = MAX_TIME_SLICE`，并调用 `sched_class->init(rq)`。之后 `proc_init()` 创建 `idleproc` 和 `initproc`，最后在 `clock_init()` 和 `intr_enable()` 后进入 `cpu_idle()`。
 
-框架通过 `default_sched.h` 中的 `extern` 声明引用 `default_sched_class`，链接时必须由 `default_sched.c` 提供实体。当前副本的 RR 文件仍是占位文件，所以这条默认启动路径尚不能完成链接。
+定义 `LAB6_HRRN` 后，`sched_init()` 将调度类切换为 `hrrn_sched_class`。
 
 **（5）完整的进程调度流程与 `need_resched` 的作用**
 
@@ -305,9 +305,101 @@ flowchart TD
 
 1. 在 `kern/schedule/default_sched_stride.c` 中实现 `proc_stride_comp_f()`、`stride_init()`、`stride_enqueue()`、`stride_dequeue()`、`stride_pick_next()`、`stride_proc_tick()` 和 `stride_sched_class`；
 2. 当前 `default_sched.h` 已声明 `stride_sched_class`。加入其他新算法时，按同样的方式声明调度类，并确保源文件位于 Makefile 收集的 `kern/schedule/` 目录中。
-3. 在 `sched_init()` 中把 `sched_class = &default_sched_class;` 改为 `sched_class = &stride_sched_class;`。
+3. 在 `sched_init()` 中通过 `sched_class = &stride_sched_class;` 绑定 Stride。
 
 `trap.c` 的时钟处理、`sched.c` 的通用调度流程、`proc.c` 的 PCB 初始化和 `wakeup_proc()` 都不需要针对 Stride 增加特殊分支。FIFO 的实现也采用同样方式：新增 `default_sched_fifo.c`，在 `default_sched.h` 声明，测试时临时切换 `sched_init()` 中的指针，测试后切回默认类。
+
+---
+
+### 功能模块三：Stride 调度
+
+**负责人　2410849 张祖浩**
+
+#### 模块功能描述
+
+优先级为 3 的进程和优先级为 1 的进程，每次最多都能运行 5 个 tick。Stride 让前者更频繁地被选中。两个进程每次都用完整个时间片时，前者长期获得的 CPU 时间约为后者的三倍。
+
+`kern/schedule/default_sched_stride.c` 中的比较函数和五个调度接口如下。
+
+```c
+static int proc_stride_comp_f(void *a, void *b);
+static void stride_init(struct run_queue *rq);
+static void stride_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void stride_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *stride_pick_next(struct run_queue *rq);
+static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+```
+
+就绪进程按累计值 `lab6_stride` 排成斜堆。每次取堆顶，把选中进程的累计值加上 `BIG_STRIDE / priority`。权重越大，步长越小，这个进程就越早有机会再次排到堆顶。
+
+#### 累计值回绕后怎样比较
+
+假设 A 的累计值是 `0xfffffff0`，B 刚越过 32 位边界，累计值是 `0x00000010`。直接比大小会选中 B，实际却是 A 落后了 32。用无符号数做 A 减 B，结果为 `0xffffffe0`，转成 `int32_t` 后是 −32，因此先选 A。
+
+![图 1　斜堆比较函数中的 32 位减法](images/member3/01-compare.png)
+
+*图 1　斜堆比较函数中的 32 位减法*
+
+这样比较有个条件，两个累计值之间的实际距离要小于 2³¹。设当前最小值为 m，最大步长 B 取 2³¹−1。开始时所有进程的累计值相同。如果某一轮开始时所有值都落在 [m, m+B] 内，这一轮只给最小值加上至多 B，其余值不变，更新后仍在这个区间内。下一轮最小值只会向前移，所以最大差距始终不超过 B。
+
+进程睡眠期间，其他进程的累计值还在增长。为避免唤醒后带回很早以前的值，`stride_pick_next()` 先用 `stride_floor` 记下本轮最小值。`stride_enqueue()` 给新建和唤醒的进程分配这个起点。当前进程因时间片耗尽重新入队时，保留上一次增加的步长。
+
+![图 2　选取堆顶、累加步长和扣减时间片](images/member3/02-pick.png)
+
+*图 2　选取堆顶、累加步长和扣减时间片*
+
+堆顶加完步长后，可能已经大于它的子节点。`schedule()` 紧接着就把它出队，删除堆顶只需合并左右子堆。出队时清空 `proc->rq` 和堆节点，队列计数减一。下次入队时，剩余时间片在有效范围内就继续使用。
+
+#### 最终提示词
+
+```text
+[PROMPT]
+请在 ucore Lab 6 的 kern/schedule/default_sched_stride.c 中完成
+功能模块三，实现基于斜堆的 Stride 调度器，并在 sched_init 中启用它。
+
+[RELY]
+以 sched.h 中的 sched_class、run_queue 和 proc.h 中的 proc_struct 为准。
+使用 libs/skew_heap.h 提供的插入和删除操作，用 le2proc 取得所属进程。
+schedule 在 pick_next 返回后立即调用 dequeue，时钟中断通过
+sched_class_proc_tick 将节拍交给当前调度类。
+
+[GUARANTEE]
+通过 stride_sched_class 导出五个调度接口，名称为 stride_scheduler。
+保持队列元素数、进程的 rq 指针和斜堆节点一致。空队列返回 NULL。
+保留现有调度接口和官方测试，避免重复出队。处理首次运行、阻塞后唤醒、
+优先级为零、步长取整为零以及 32 位无符号累计值回绕的情况。
+
+[SPECIFICATION]
+1. 初始化空斜堆、进程数和时间片上限。进程入队时保留有效的剩余时间片。
+2. 实现 proc_stride_comp_f。以 2^31-1 为最大步长，先做无符号减法，
+   再按有符号差值判断先后。说明该比较成立的条件及唤醒时如何维持它。
+3. 每次选中堆顶后只累加一次步长。按 BIG_STRIDE / priority 计算，
+   优先级为 0 时按 1 处理，步长至少为 1。时间片到期时置 need_resched。
+4. 调用官方 Stride 单项测试，再验证跨越 0xffffffff 的比较顺序。
+   让三个持续就绪的进程以 1、2、3 的固定权重参与 600 次选择，
+   检查选中次数。运行 user/priority.c，解释循环计数与调度次数的关系。
+```
+
+#### 实现迭代过程
+
+最初用 `priority.c` 测试时，五个进程的优先级依次为 1 到 5，程序打印的却是 `1 2 2 3 3`。查到 `sched result` 的计算式后，我加了一组固定权重的测试，直接统计 `pick_next()` 选中每个进程的次数。即使连续两次选中同一个进程、没有发生上下文切换，也分别计数。
+
+另一组测试用 `0xfffffff0` 和 `0x10` 检查回绕顺序。随后又补测了唤醒和重新入队两条路径。测试让当前进程从 42 开始，选中后增加步长，再唤醒一个累计值为 0 的进程。唤醒的进程从 42 开始，当前进程保留增加后的值，下一次选中刚唤醒的进程。
+
+#### 调度次数为什么与优先级近似成正比
+
+把步长常量简化为 6，A、B 的优先级分别取 1 和 3，步长就是 6 和 2。两者从 0 开始，同分时先选 PID 较小的 A。
+
+| 调度轮次 | 选中进程 | A 的累计值 | B 的累计值 |
+|---:|:---:|---:|---:|
+| 1 | A | 6 | 0 |
+| 2 | B | 6 | 2 |
+| 3 | B | 6 | 4 |
+| 4 | B | 6 | 6 |
+
+四轮之后，两个累计值又相等了。A 运行一次，B 运行三次。
+
+设进程 i 的步长为 sᵢ，选中 nᵢ 次后，累计值增加 nᵢsᵢ。对于持续就绪、权重固定的两个进程，累计值之差有上限。随着调度次数增加，nᵢ/nⱼ 就趋近于 sⱼ/sᵢ。代入 sᵢ ≈ BIG_STRIDE/pᵢ，得到 nᵢ/nⱼ ≈ pᵢ/pⱼ。这里的近似来自整数除法。各进程每次都用完等长的时间片时，CPU 时间也符合这个比例。
 
 ---
 
@@ -404,11 +496,138 @@ FIFO_proc_tick() 为空操作；
 
 ---
 
+### Challenge 1：最高响应比优先调度（HRRN）
+
+**负责人　2410849 张祖浩**
+
+#### 服务时间怎样估计
+
+课本上的 HRRN 例题通常给出了作业的服务时间。进程刚进入就绪队列时，内核还不知道它下一次会连续运行多久。这里用上一次连续运行的时长来估计，第一次入队先取 5 tick。
+
+![图 3　HRRN 入队时记录等待起点，更新服务时间估计](images/member3/03-estimate.png)
+
+*图 3　HRRN 入队时记录等待起点，更新服务时间估计*
+
+`hrrn_ready_since` 记录本次入队时刻，`hrrn_burst` 统计连续运行期间经历的 tick 数。重新入队时，用这段时长更新 `hrrn_estimate`，然后把计数清零。若进程在两次时钟中断之间就让出了 CPU，计数为 0，继续沿用上次的估计。
+
+#### 按响应比选择进程
+
+设等待时间为 W，预计服务时间为 S，响应比 R = (W + S) / S = 1 + W/S。直接用整数除法，1/2 和 1/3 都会得到 0。于是遍历就绪链表时，先统一读取一次 `ticks`，再用 128 位整数比较 W₁S₂ 和 W₂S₁。只有新候选者的响应比严格更高时才替换原来的进程，同分时先入队的进程先运行。
+
+![图 4　HRRN 选择下一进程和统计连续运行时长](images/member3/04-ratio.png)
+
+*图 4　HRRN 选择下一进程和统计连续运行时长*
+
+等待时间一直在变化，每次调度需要重新扫描就绪链表，耗时为 O(n)。HRRN 采用非抢占方式，时钟中断只累加运行时长。即使已经运行了 5 tick，也要等当前进程退出、阻塞或主动让出 CPU，才会重新比较响应比。
+
+#### 最终提示词
+
+```text
+[PROMPT]
+在 ucore Lab 6 中新增非抢占式最高响应比优先调度器 hrrn_sched_class，
+通过编译宏 LAB6_HRRN 切换，默认仍使用 Stride。
+
+[RELY]
+复用 sched_class 的五个接口、run_queue.run_list、proc_struct.run_link
+和全局时钟 ticks。允许在进程控制块中增加记录等待时间和运行时长所需的字段。
+用户程序不会预先声明服务时间。
+
+[GUARANTEE]
+空队列返回 NULL，响应比相同按入队先后选择。保证服务时间估计始终大于 0。
+时钟节拍只累计运行时长，进程运行超过 5 tick 时也不能因此被抢占。
+入队、出队时同步维护链表、rq 和 proc_num。
+
+[SPECIFICATION]
+1. 入队时记录当前 tick。用最近一次非零的连续运行时长估计服务时间 S，
+   尚无有效样本时取 5 tick。每次重新入队后清零本次运行计数。
+2. 选进程时只读取一次 ticks，计算每个候选者的等待时间 W。
+   选取 (W + S) / S 最大者，用足够宽的整数交叉相乘，避免整数除法截断。
+3. 令 A、B、C 在第 100、102、106 tick 入队，预计服务时间为 8、2、5。
+   检查第 106 tick 选中 B。让 B 运行 9 tick 后主动让出 CPU，
+   验证其估计值已更新为 9，且第 115 tick 选中 A。另测空队列与同分顺序。
+4. 用同一份 priority.c 对比两种调度器，记录子进程的执行顺序和循环计数，
+   结合全局截止时间说明非抢占调度对后续进程的影响。
+```
+
+---
+
 ## 五、测试与验证
 
-**测试截图：**
+### Stride 和 HRRN 的测试结果
 
-待补充 `make qemu` 运行截图和 `make grade` 评分截图。
+#### 编译内核
+
+在 `code` 目录下执行 `make clean` 和 `make qemu`，默认运行 Stride。切换到 HRRN 时，先清理上一次的编译结果，再执行 `make DEFS=-DLAB6_HRRN qemu`。两个版本运行的用户程序都是 `priority`。
+
+![图 5　默认配置下的内核编译和链接](images/member3/build.png)
+
+*图 5　默认配置下的内核编译和链接*
+
+![图 6　启用 LAB6_HRRN 后重新生成内核镜像](images/member3/build-hrrn.png)
+
+*图 6　启用 LAB6_HRRN 后重新生成内核镜像*
+
+#### 固定权重下的 600 次调度
+
+三个进程同时入队，优先级依次为 1、2、3。每一轮取出选中的进程，给它的 `runs` 加一，再放回队列。600 轮结束后，三个进程分别被选中 100、200、300 次，正好符合 1∶2∶3 的比例。
+
+![图 7　固定权重下的调度计数和断言](images/member3/05-shares.png)
+
+*图 7　固定权重下的调度计数和断言*
+
+#### HRRN 的两次选择
+
+给三个进程安排不同的入队时刻，到第 106 tick 时分别计算响应比。
+
+| 进程 | 入队时刻（tick） | 已等待（tick） | 预计服务时间（tick） | 响应比 |
+|---|---:|---:|---:|---:|
+| A | 100 | 6 | 8 | 1.75 |
+| B | 102 | 4 | 2 | 3.00 |
+| C | 106 | 0 | 5 | 1.00 |
+
+B 比 A 晚到 2 tick，却因为预计运行时间短而先被选中。接着让 B 连续运行 9 tick，检查 `need_resched` 仍为 0，再让它主动让出 CPU。
+
+到第 115 tick，A 的响应比为 1 + 15/8 = 2.875，C 为 1 + 9/5 = 2.8。B 刚重新入队，预计服务时间更新为 9，响应比为 1。这次选中了 A。A 和 C 的响应比只差 0.075，直接做整数除法就会把两者算成平局。
+
+![图 8　第 106 tick 选中 B，第 115 tick 选中 A](images/member3/06-hrrn-test.png)
+
+*图 8　第 106 tick 选中 B，第 115 tick 选中 A*
+
+在课程容器中运行 `./tests/check-schedulers.sh`，官方 Stride 单项测试和补充的四项测试均通过。
+
+![图 9　调度器自检结果](images/member3/07-tests.png)
+
+*图 9　调度器自检结果*
+
+#### 同一份 priority 在两种调度器下的表现
+
+`priority.c` 每完成 4000 次循环才读取一次系统时间。五个子进程共用 2000 ms 的截止时间，后启动的进程能用来计算的时间更短。
+
+![图 10　子进程设置优先级并检查退出条件](images/member3/08-priority.png)
+
+*图 10　子进程设置优先级并检查退出条件*
+
+![图 11　Stride 下五个子进程的运行结果](images/member3/09-stride.png)
+
+*图 11　Stride 下五个子进程的运行结果*
+
+![图 12　HRRN 下五个子进程的运行结果](images/member3/10-hrrn.png)
+
+*图 12　HRRN 下五个子进程的运行结果*
+
+| PID | 优先级 | Stride 循环次数 | HRRN 循环次数 |
+|---:|---:|---:|---:|
+| 3 | 1 | 232,000 | 2,416,000 |
+| 4 | 2 | 360,000 | 4,000 |
+| 5 | 3 | 472,000 | 4,000 |
+| 6 | 4 | 604,000 | 4,000 |
+| 7 | 5 | 732,000 | 4,000 |
+
+Stride 下，PID 7 完成的循环次数约为 PID 3 的 3.16 倍。程序用各进程的计数除以 PID 3 的计数，四舍五入后打印 `1 2 2 3 3`。图 7 的三个进程从入队起就有固定权重，而图 10 中的子进程要等第一次被选中后才能设置优先级。这时内核已经按默认步长给它记过一次。2000 ms 只够运行约 40 个完整时间片，启动阶段就占了其中一部分。
+
+HRRN 下，PID 3 一直运行到 2010 ms。它退出后，PID 4 才开始设置优先级。后四个进程第一次检查时间时都已经超过截止时间，因此各自只完成了 4000 次循环。4000 除以 2416000 约为 0.00166，取整后就出现了 `1 0 0 0 0` 中的四个 0。
+
+如果多个计算任务都需要在短时间内取得进展，Stride 可以按权重轮流分配 CPU。对于会主动阻塞或结束、连续运行时长比较稳定的批处理任务，HRRN 能让短任务先完成，等待较久的长任务也会逐渐获得更高的响应比。图 12 中第一个进程运行期间，其他进程只能等它退出，这正是非抢占调度的限制。
 
 ---
 
@@ -434,5 +653,13 @@ FIFO_proc_tick() 为空操作；
 这次最容易漏掉的是“调用成功”和“调度顺序符合预期”之间的差别。一个用户进程调用五次 `yield()` 后输出成功，可能五次都选回自己。后来我把验证条件写成可以逐行检查的事件顺序：先观察谁开始、谁结束，再单独观察主动让出后谁先恢复。这样即使所有子进程最终都退出，脚本也能发现顺序不符合预期的情况。
 
 另一个教训来自 `priority.c`。只看循环头会误判程序永远不会退出，沿着计数条件继续读到 `gettime_msec()` 和 `exit()`，才能看清它使用的是全局截止时间。以后设计测试提示词时，我会同时写明负载如何终止、观测哪几个事件，以及哪些结论不能仅凭一条成功输出得出。
+
+### 组员 3 的实验体会
+
+做 Stride 时，最容易混淆的是选中次数、上下文切换次数和用户程序的循环次数。连续两次选中同一个进程，`runs` 会增加两次，第二次却可以省去 `proc_run()`。如果进程提前让出 CPU，即使选中次数相同，完成的循环次数也会有差别。
+
+HRRN 的例子里，B 预计运行 2 tick，实际运行了 9 tick。下一次入队能把估计值修正为 9，已经在队列里的 A 和 C 却多等了 7 tick。前一次运行时长能否代表下一次，对这种非抢占调度影响很大。
+
+让 AI 写 HRRN 测试时，我把预期的选择顺序写进了提示词。第 106 tick 应选 B，第 115 tick 应选 A。只要有一次选错，断言就会指出是哪一步出了问题。
 
 ---

@@ -875,7 +875,7 @@ user_main(void *arg)
 #ifdef TEST
     return KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    return KERNEL_EXECVE(exit);
+    return KERNEL_EXECVE(priority);
 #endif
 }
 
