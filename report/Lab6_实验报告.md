@@ -329,6 +329,48 @@ flowchart TD
 
 **复杂度。** RR 的五个回调均为 O(1)。缩短时间片通常能让等待的交互进程更早得到 CPU，同时会增加切换次数。5 是 tick 数，换算成毫秒还要知道时钟周期。
 
+#### `schedule()` 从 Lab5 到 Lab6
+
+团队的 Lab5 从当前进程的 `list_link` 后面开始遍历全局 `proc_list`。当前进程是 idle 时，就从表头开始。扫描时跳过哨兵和不可运行的进程，找不到可运行进程时回退到 idle。Lab6 在 `schedule()` 中先清除当前进程的 `need_resched`，通过调度类把仍可运行的当前普通进程送回就绪队列，再由 `pick_next()` 选择、`dequeue()` 摘链。没有候选时仍回退到 idle，选回自己时只更新 `runs`，省去实际切换。[Lab5 的调度代码](https://github.com/mingnuo89/Operating-System/blob/lab5/code/kern/schedule/sched.c) · [Lab6 的调度代码](../code/kern/schedule/sched.c)
+
+Lab6 的进程管理链表使用 `list_link`，RR 就绪链表使用 `run_link`。例如 A 的时间片耗尽，队列已经按 C、B 排好，A 尾插后选择结果应为 C。如果继续按全局链表 A、B、C 的顺序扫描，就会选到 B。保留旧选择流程还会绕过调度类的摘链操作，破坏“正在运行的进程已经离开就绪队列”的约定，后续重新入队可能触发重复入队断言。独立运行队列使唤醒顺序、轮转顺序和 SJF 的估值顺序都能由各自的策略维护。
+
+#### 链表和时间片的边界
+
+- `run_list` 是循环双向链表的哨兵。哨兵的下一个节点是队首，前一个节点是队尾。用 `list_add_before(&rq->run_list, &proc->run_link)` 就能尾插。`le2proc(..., run_link)` 根据 PCB 内部节点的地址找到整个 PCB。空队应先返回 `NULL`，哨兵没有对应的 PCB。
+- `queue_push()` 用断言检查待插入的 `run_link` 是否为自环，以发现重复入队。摘链前检查 `proc->rq`、节点连接和 `proc_num`，摘链后恢复节点自环，清空 `proc->rq`，将计数减一。`pick_next()` 只查询，框架随后调用 `dequeue()`。
+- 新进程的时间片由 `alloc_proc()` 初始化为零。入队时，处于 `1..max_time_slice` 的剩余时间片继续使用，其他值补为最大值。时钟回调只递减正值，到零就标记 `need_resched`。用户态陷入内核后，`trap()` 会在返回用户态前检查这个标记。idle 由框架单独处理，时钟到来时只标记需要调度，入队函数也会跳过 idle。
+- QEMU 中的默认时间片为 5 tick。按本实验 `gettime_msec()` 所用的 10 ms/tick 口径，约为 50 ms。对由 N 个同批就绪且持续运行的进程组成的固定负载，忽略切换和中断开销，排在最后的进程首次等待约为 `(N - 1) × 时间片`。时间片缩短能降低这段等待，但会增加调度和上下文切换频率，也可能带来缓存扰动。时间片很长时，多个能在一个时间片内完成的作业会依次跑完，这批作业的行为就接近 FIFO。RR 实现简单，持续就绪的进程都能轮到。固定时间片难以同时照顾交互延迟、长任务的吞吐量和不同优先级的服务需求。
+
+#### 拓展思考 · 优先级 RR 和多核
+
+优先级 RR 可以按优先级维护多条 FIFO 队列，选取最高优先级的非空队列，同级任务用 RR。严格优先级会使低优先级进程在高优先级任务持续就绪时长期等待，可以给等待过久的任务临时提级。若目标是按比例共享 CPU，则需另行定义权重和服务比例。当前 RR 只看队列次序和剩余时间片，`lab6_priority` 没有参与这两个决策。
+
+~~~text
+[优先级扩展提示词]
+阅读 sched.c、sched.h、proc.h 与 lab6_set_priority()。
+先在单核实现按优先级分队列的 RR。约定数值越大优先级越高，
+给出有效档位与默认值，维护每档队列和总计数。最高非空档先选，
+同级按尾插头取轮转。耗尽时间片的可运行进程回到所属档位队尾。
+在安全的调度点响应更高优先级任务的唤醒。就绪进程改优先级时，
+在临界区迁移队列节点并更新计数，且节点始终只属于一条队列。
+给出等待过久任务的提级和恢复规则。验证同级轮转、高优先级唤醒、
+运行中与排队中改优先级，以及持续有高优先级负载时的低优先级进展。
+~~~
+
+当前框架使用全局 `current`、`idleproc` 和单个 `rq`。关闭当前 hart 的中断只能保护本核，另一个 hart 仍可访问共享队列。如果直接开启多核，多个核可能同时选中同一个 PCB，或者在插入和摘除的过程中破坏链表。多核实现需要先明确框架中的进程归属和锁约定。
+
+~~~text
+[多核扩展提示词]
+先把 current、idle、重调度请求和就绪队列改为每 hart 独立状态。
+给出运行队列锁、进程状态锁的保护范围及获取顺序。对挑选、摘链、
+认领运行权建立同一事务边界，保证同一个 PCB 不会被两个 hart 同时执行。
+定义有亲和性约束时的选核、负载均衡和迁移，跨核迁移按固定顺序获取队列锁。
+定义远程唤醒的重调度 IPI、每核时钟记账和切换时的锁释放位置。
+用 QEMU 两核重复测试并发唤醒、同一进程重复唤醒、核间迁移和空闲核获知新任务。
+检查节点归属、队列计数、进程唯一运行权以及锁顺序。
+~~~
+
 #### Challenge 1 · SJF 短作业优先
 
 我实现的是非抢占式 SJF。在 [proc.h](../code/kern/process/proc.h) 增加 sjf_estimate，单位为 tick，表示预计的下一段 CPU 执行时间。新进程由 alloc_proc 清零并初始化 run_link，估值 0 表示暂无样本。宿主用例在首次入队前可设置初始估值。内核运行时，SJF_proc_tick 用 sjf_burst 累计本次执行段占用的 tick。再次入队时，如果累计值大于 0，就用这段实测时间更新 sjf_estimate，再清空计数。不足一个 tick 的执行段会保留原估值。
@@ -345,6 +387,8 @@ SJF_proc_tick 只记录执行时间并保留现有调度标志。长作业开始
 | SJF | B 0–2，C 2–4，A 4–12 | 4、0、2 | 2 tick |
 
 等待时间按完成时刻减去到达时刻和实际运行时长计算。两种策略中 A 的等待时间都为 4，但 RR 让 A 在时刻 0 首次响应，SJF 要等到时刻 4。这个例子解释了平均等待时间和首次响应时间的差别。连续到达的小作业还可能让长作业长期等待，其他成员的 HRRN 可以通过等待时间提高响应比。
+
+**短作业晚到的对照负载。** 假设长作业 A 在时刻 0 到达，需要 12 tick。短作业 B 在时刻 1 到达，需要 1 tick。忽略切换开销，RR 在时刻 5 将 CPU 交给 B，B 的首次响应时间和等待时间都是 4 tick。SJF 已经让 A 开始运行，要等到时刻 12 才能选择 B，B 的首次响应时间和等待时间都是 11 tick。这个手算用例说明非抢占式 SJF 在短作业晚到时可能有更高的响应延迟。作业时长可预测、作业成批就绪时，短作业优先更有机会降低平均等待时间。交互负载下，RR 的时间片能限制单个进程连续占用 CPU。现有 SJF 使用上一段运行时长估计下一段，长短交替的作业可能估错，结果也可能偏离理想 SJF。
 
 #### 选择并运行调度器
 
@@ -372,21 +416,35 @@ make DEFS=-DLAB6_SJF qemu
 
 ~~~text
 [PROMPT]
-阅读 sched.h、sched.c、proc.h、list.h 和 tools/test_lab6.c，完成模块二的 RR 调度类。
-保留 lab6 function2 标记并填入学号 2410625，说明从时钟到重新入队的过程。
+我负责 ucore Lab6 功能模块二。先读课程手册的 RR 调度算法实现，再对照
+kern/schedule/sched.h、kern/schedule/sched.c、kern/process/proc.h、
+kern/process/proc.c、kern/trap/trap.c、libs/list.h 和 tools/test_lab6.c。
+在 kern/schedule/default_sched.c 的 lab6 function2 位置实现 RR，保留标记，
+将 YOUR CODE 替换为学号 2410625。解释就绪进程入队到时钟触发重新调度的链路。
 
 [RELY]
-框架提供有效的 rq 和 PCB，初始化 run_link，排除 idle，并保护队列临界区。
-MAX_TIME_SLICE 为 5，测试会直接初始化一个清零的队列。
+框架提供有效的 run_queue 和 PCB，alloc_proc() 初始化 run_link。
+schedule() 和 wakeup_proc() 在单核临界区内调用队列操作。
+框架负责排除 idle，并负责在 pick_next() 后调用 dequeue()。
+默认时间片常量是 MAX_TIME_SLICE。课程测试可直接初始化一个清零的队列。
 
 [GUARANTEE]
-保持 default_sched_class 及 RR_scheduler 名称，按课程接口实现五个回调。
-选择不摘链，队列计数与节点一致，时间片归零后不会下溢。
+保持 struct sched_class 的现有签名，定义 default_sched_class，名称为 RR_scheduler。
+提供 RR_init、RR_enqueue、RR_dequeue、RR_pick_next、RR_proc_tick 五个回调。
+保持 run_link、proc->rq 和 proc_num 一致，给出空队、重复入队、非法余量、
+耗尽后重复 tick 和只剩 idle 的处理方式。保留组合版本的调度类选择机制。
 
 [SPECIFICATION]
-空队返回 NULL。入队时尾插并保留有效余量，耗尽或越界才重置。
-每个 tick 最多扣一次，归零只请求调度。出队恢复自环并清空 rq。
-运行课程 RR 自检，用两个进程验证先后顺序和重新入队。
+RR_init 初始化 run_list 哨兵、计数及时间片上限。
+RR_enqueue 检查节点为自环，在哨兵之前插入，设置所属队列并增加计数。
+剩余时间片在 1 到上限之间时继续使用，为零、负数或超上限时恢复为上限。
+RR_dequeue 检查节点归属和计数，以 list_del_init 摘链并恢复自环，
+清空 proc->rq 并减少计数。RR_pick_next 在空队时返回 NULL，
+否则用 list_next 和 le2proc 返回队首 PCB，保持原链表和计数。
+RR_proc_tick 每次最多扣一个正的剩余 tick，到零时设置 need_resched，
+由框架在安全点调用 schedule()。说明提前让出与时间片用尽的区别。
+用课程 RR 自检和两个进程验证归零、尾插、轮到下一进程及摘链状态。
+在 QEMU 检查调度类名称与 priority 运行结果，运行 make grade 并记录结果。
 ~~~
 
 ###### Challenge 1 SJF
@@ -731,7 +789,47 @@ rotation and tick checks PASS
 
 QEMU 日志验证了策略选择与完整退出。选择顺序、等长稳定性及估值更新由宿主用例验证。手算的平均等待时间基于给定负载。
 
-在默认 Stride 配置下运行课程评分，通过 RR 和 Stride 的自检、`priority` 输出以及内核初始化输出检查，获得 **60/60**。本机直接用评分脚本的 `-device loader` 启动时没有收到预期串口日志。复测使用 `gdb-multiarch` 和本机 QEMU 包装脚本，将加载镜像的参数改为 `-kernel bin/ucore.img`，保留课程注入测试和评分规则。课程评分主要覆盖基础调度，SJF 的行为以本节的专项用例为依据。
+#### 官方评分与 QEMU 实测
+
+在合并后的 `github-lab6/code` 中运行课程评分目标。本机用 `gdb-multiarch`，通过临时 QEMU 包装脚本将镜像加载参数从 `-device loader,file=bin/ucore.img,addr=0x80200000` 转换为 `-kernel bin/ucore.img`。课程的注入测试、检查项和评分规则保持原样，测试代码对应提交 `80e0d07`。
+
+~~~bash
+make grade GDB=gdb-multiarch QEMU=/tmp/lab6-grade-qemu
+~~~
+
+![组员 2 在 WSL 中执行 make grade，RR、Stride 及输出检查通过](images/member2/make-grade.png)
+
+*组员 2 的官方评分终端截图。此次运行的 `priority` 耗时 3.3 秒，画面显示两种调度器和输出检查的结果。*
+
+同一代码版本的另一轮完整官方评分输出如下，保留终端中交错出现的 `check result` 和调度器自检行。
+
+~~~text
+lab6 injection complete
+priority:                (3.2s)
+  -check result:                               -RR Scheduler:                             OK
+  -Stride Scheduler:                         OK
+OK
+  -check output:                             OK
+Total Score: 60/60
+~~~
+
+课程评分使用默认 Stride 配置，注入测试会调用 RR 和 Stride 的回调进行检查。为单独观察 RR，使用 `make DEFS=-DLAB6_RR build-priority` 构建镜像并在单核 QEMU 中运行。串口输出如下。
+
+~~~text
+sched class: RR_scheduler
+kernel_execve: pid = 2, name = "priority".
+child pid 3, acc 1040000, time 2010
+child pid 4, acc 1032000, time 2010
+child pid 5, acc 1024000, time 2010
+child pid 6, acc 1016000, time 2010
+child pid 7, acc 1020000, time 2010
+sched result: 1 1 1 1 1
+all user-mode processes have quit.
+init check memory pass.
+~~~
+
+`priority` 给五个子进程设置了不同的优先级，子进程循环计算并在超过 2000 ms 后的检查点退出。实验中五个子进程都完成了相近的循环次数，最少 1,016,000 次，最多 1,040,000 次。程序将各自的计数与第一个子进程的计数比较并四舍五入，本轮打印 `1 1 1 1 1`，符合 RR 按相同预算轮转的预期。完成计数还会受到时钟、退出检查和模拟器运行情况影响。串口没有记录每个 tick 的切换时间线，时间片归零及队首选择由宿主测试中的断言验证。SJF 的效果依据本节的专项用例和上一节标明假设的手算数据。
+
 
 ### Stride 和 HRRN 的测试结果
 
