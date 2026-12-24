@@ -4,6 +4,7 @@
 #include <sched.h>
 
 extern struct sched_class default_sched_class;
+extern struct sched_class sjf_sched_class;
 extern struct sched_class stride_sched_class;
 extern struct sched_class hrrn_sched_class;
 extern struct sched_class fifo_sched_class;

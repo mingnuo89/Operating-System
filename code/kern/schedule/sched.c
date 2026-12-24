@@ -52,7 +52,11 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
-#ifdef LAB6_HRRN
+#if defined(LAB6_RR)
+    sched_class = &default_sched_class;
+#elif defined(LAB6_SJF)
+    sched_class = &sjf_sched_class;
+#elif defined(LAB6_HRRN)
     sched_class = &hrrn_sched_class;
 #else
     sched_class = &stride_sched_class;

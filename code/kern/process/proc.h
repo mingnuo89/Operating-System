@@ -61,6 +61,8 @@ struct proc_struct
     struct proc_struct *cptr, *yptr, *optr; // relations between processes
     struct run_queue *rq;                   // running queue contains Process
     list_entry_t run_link;                  // the entry linked in run queue
+    uint32_t sjf_estimate;                  // estimated next CPU burst, in ticks
+    uint32_t sjf_burst;                     // ticks observed since the last dispatch
     int time_slice;                         // time slice for occupying the CPU
     skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool
     uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
