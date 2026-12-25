@@ -831,6 +831,21 @@ init check memory pass.
 `priority` 给五个子进程设置了不同的优先级，子进程循环计算并在超过 2000 ms 后的检查点退出。实验中五个子进程都完成了相近的循环次数，最少 1,016,000 次，最多 1,040,000 次。程序将各自的计数与第一个子进程的计数比较并四舍五入，本轮打印 `1 1 1 1 1`，符合 RR 按相同预算轮转的预期。完成计数还会受到时钟、退出检查和模拟器运行情况影响。串口没有记录每个 tick 的切换时间线，时间片归零及队首选择由宿主测试中的断言验证。SJF 的效果依据本节的专项用例和上一节标明假设的手算数据。
 
 
+#### SJF 配置下的官方评分
+
+在 WSL 中加入 `DEFS=-DLAB6_SJF`，让内核使用非抢占式 SJF 运行官方 `priority` 用例。本机使用以下命令。
+
+~~~bash
+make grade DEFS=-DLAB6_SJF GDB=gdb-multiarch QEMU=/tmp/lab6-grade-qemu
+~~~
+
+![SJF 配置下两次运行 make grade，均为 60/60](images/member2/make-grade-sjf.png)
+
+*组员 2 的终端截图。两次都启用了 SJF，`priority` 耗时均为 3.1 秒，官方评分均为 60/60。*
+
+画面中的 RR 和 Stride 是课程脚本固定注入的自检。两次结果说明 SJF 作为运行时调度策略，能够完成官方 `priority` 用例并通过输出检查。SJF 的最短估值优先、等长顺序和估值更新由前面的专项测试验证。[课程评分脚本](../code/tools/grade.sh)
+
+
 ### Stride 和 HRRN 的测试结果
 
 #### 编译内核
